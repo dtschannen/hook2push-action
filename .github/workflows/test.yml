@@ -1,0 +1,92 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MOCK: http://127.0.0.1:8765
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start a mock hook2push endpoint
+        run: |
+          python3 test/server.py 8765 "$RUNNER_TEMP" &
+          for _ in $(seq 1 20); do curl -s -o /dev/null "$MOCK" && exit 0; sleep 0.5; done
+          echo "mock server did not start" && exit 1
+
+      - name: Defaults, secured endpoint
+        uses: ./
+        with:
+          url: ${{ env.MOCK }}/h/ok
+          secret: whsec_test
+
+      - name: Check the default request
+        run: >
+          python3 test/expect.py "$RUNNER_TEMP"
+          method=POST
+          path=/h/ok
+          content_type=application/x-www-form-urlencoded
+          "authorization=Bearer whsec_test"
+          "fields.title=$GITHUB_REPOSITORY: success"
+          "fields.body^=$GITHUB_WORKFLOW on ${GITHUB_HEAD_REF:-$GITHUB_REF_NAME} · ${GITHUB_SHA:0:7}"
+          "fields.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fields.time_sensitive=-
+
+      - name: Every input, open endpoint
+        uses: ./
+        with:
+          url: ${{ env.MOCK }}/h/ok
+          title: "Deploy failed"
+          message: "api v2.4.1 · rollback started"
+          link: https://example.com/deploys/42
+          time-sensitive: true
+
+      - name: Check the custom request
+        run: >
+          python3 test/expect.py "$RUNNER_TEMP"
+          authorization=-
+          "fields.title=Deploy failed"
+          "fields.body=api v2.4.1 · rollback started"
+          fields.url=https://example.com/deploys/42
+          fields.time_sensitive=true
+
+      - name: A refused request only warns by default
+        uses: ./
+        with:
+          url: ${{ env.MOCK }}/h/missing
+
+      - name: A refused request fails the step with fail-on-error
+        id: strict
+        continue-on-error: true
+        uses: ./
+        with:
+          url: ${{ env.MOCK }}/h/missing
+          fail-on-error: true
+
+      - name: Check that the strict step failed
+        env:
+          OUTCOME: ${{ steps.strict.outcome }}
+        run: test "$OUTCOME" = failure
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck notify.sh
+      - name: actionlint
+        run: |
+          bash <(curl -sSf https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color

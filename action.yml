@@ -1,0 +1,55 @@
+name: hook2push notify
+description: Send a native push notification to your iPhone or Mac through a hook2push endpoint, for example when a workflow fails.
+author: Lemon Juice GmbH
+
+branding:
+  icon: bell
+  color: orange
+
+inputs:
+  url:
+    description: The endpoint URL (https://hook2push.com/h/...). Store it as a secret.
+    required: true
+  secret:
+    description: The endpoint secret (whsec_...), only for a secured endpoint. Store it as a secret.
+    required: false
+    default: ""
+  title:
+    description: 'First line of the notification, up to 120 characters. Default: "<owner>/<repo>: <job status>".'
+    required: false
+    default: ""
+  message:
+    description: "The notification text, up to 1,000 characters. Default: workflow name, branch and commit."
+    required: false
+    default: ""
+  link:
+    description: "An https:// link opened when the notification is tapped. Default: this workflow run."
+    required: false
+    default: ""
+  time-sensitive:
+    description: Set to true for a time-sensitive notification, which comes through when a Focus is on. Use it only for events that cannot wait.
+    required: false
+    default: "false"
+  fail-on-error:
+    description: Set to true to fail the step when the notification cannot be sent. By default a failed push only logs a warning.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Send push
+      # always(): the caller's `if:` decides whether this runs, also after a failed step.
+      if: always()
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/notify.sh"'
+      env:
+        H2P_URL: ${{ inputs.url }}
+        H2P_SECRET: ${{ inputs.secret }}
+        H2P_TITLE: ${{ inputs.title }}
+        H2P_MESSAGE: ${{ inputs.message }}
+        H2P_LINK: ${{ inputs.link }}
+        H2P_TIME_SENSITIVE: ${{ inputs.time-sensitive }}
+        H2P_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        H2P_JOB_STATUS: ${{ job.status }}
+        H2P_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
